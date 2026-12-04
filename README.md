@@ -2,13 +2,39 @@
 
 One interface (API + UI) for working with several AI models, with retrieval-augmented generation (RAG) so answers can be grounded in your own documents.
 
-> **Project status: early development.** The model layer, admin-created accounts with login, saved conversations, and a web UI with chat, conversation history, question-answer and user administration work today, and so does RAG: upload documents, share corpora, and get answers with sources. See [What works today](#what-works-today) and the [roadmap](#roadmap) before relying on anything here.
-
 FastAPI backend · Streamlit frontend · PostgreSQL + pgvector · configuration in YAML, secrets in `.env`.
+
+## Features
+
+- **Many models, one interface:** Anthropic, OpenAI and any OpenAI-compatible server (Ollama, vLLM, llama.cpp), with token, latency and cost reported on every answer.
+- **Chat and question-answer:** saved, history-aware conversations with streaming, plus a stateless `/ask` endpoint.
+- **Answers from your documents (RAG):** PDF, TXT, Markdown, Word and HTML files, private uploads and shared corpora with access grants, configurable embedding models and splitters, and citations.
+- **Accounts and roles:** admin-created accounts, Argon2 password hashing, JWT sessions, and `user`, `monitor` and `admin` roles.
+- **Web app and API:** a Streamlit UI (Chat, Conversations, Documents, Ask, Monitoring, admin pages) on top of a documented FastAPI API with an OpenAPI contract test.
+- **Observability:** health and readiness endpoints, a status page, Prometheus metrics, request ids, OpenTelemetry traces, and an optional Grafana stack with dashboards and alert rules.
+- **Run it anywhere:** Docker Compose, YAML configuration, secrets in `.env`, and a keyless fake provider for trying everything without spending tokens.
+
+The full list, with details and the known limits, is in [Features in detail](#features-in-detail).
+
+## Tutorials
+
+Each one is a step-by-step walk-through you can run with a terminal and no provider key (the keyless fake provider is used unless a tutorial says otherwise).
+
+| Tutorial | You will |
+|---|---|
+| [Quickstart](#quickstart) | Install, create the first admin and start the API and web app |
+| [Run with Docker Compose](#run-with-docker-compose) | Start the database, API and web app in containers |
+| [Run the whole system, with or without provider keys](#example-run-the-whole-system-with-or-without-provider-api-keys) | Sign in, change a password and use the admin API |
+| [Saved conversations (API)](#example-saved-conversations-api) | Chat, stream, switch models and see that conversations are private |
+| [The web app](#example-the-web-app-chat-conversations-admin) | Use Chat, Conversations, Ask and the admin pages |
+| [Your documents (RAG)](#example-your-documents-rag) | Upload, index two ways, compare retrieval, share a corpus and refresh it on a schedule |
+| [Observability walk-through](docs/observability_examples.md) | Follow a request by id, read metrics and traces, give someone monitor access, open the dashboards |
 
 ## Contents
 
-- [What works today](#what-works-today)
+- [Features](#features)
+- [Tutorials](#tutorials)
+- [Features in detail](#features-in-detail)
   - [Known limits](#known-limits)
 - [Prerequisites](#prerequisites)
 - [Quickstart](#quickstart)
@@ -26,10 +52,10 @@ FastAPI backend · Streamlit frontend · PostgreSQL + pgvector · configuration 
 - [Configuration](#configuration)
 - [Development](#development)
 - [Layout](#layout)
-- [Roadmap](#roadmap)
+- [Milestones](#milestones)
 - [License](#license)
 
-## What works today
+## Features in detail
 
 - **Several providers behind one interface:** Anthropic, OpenAI, and any OpenAI-compatible server (Ollama, vLLM, llama.cpp, ...). Providers and models are declared in [config/providers.yaml](config/providers.yaml); a provider whose API key is missing is skipped, so you only need keys for the ones you use.
 - **Login and accounts:** every endpoint except `/health`, `/health/ready` and `/auth/*` requires a bearer token. There is no self-registration: an admin bootstraps with `make create-admin` and then creates accounts through the admin API. Passwords are hashed with Argon2, sessions use short-lived JWT access tokens plus refresh tokens, accounts can be deactivated, and a new user must choose their own password before using anything else. Roles are `admin` and `user`.
@@ -779,7 +805,7 @@ Tests never reach a real provider; adapters are tested against mocked HTTP. Auto
 
 `api/` and `ui/` are separate uv projects with their own environments, which is why `make install` syncs both.
 
-## Roadmap
+## Milestones
 
 | Step | Scope | Status |
 |---|---|---|
