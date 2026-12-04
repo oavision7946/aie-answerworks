@@ -83,7 +83,7 @@ class TestLifecycle(TracingCase):
         parents = tree(exporter.get_finished_spans())
 
         self.assertEqual(parents["rag.retrieve"], "chat.prepare")
-        self.assertEqual(parents["embed.query"], "rag.retrieve")
+        self.assertEqual(parents["embed.query"], "chat.prepare")  # runs beside the history read
         self.assertEqual(parents["embed.batch"], "embed.query")
         self.assertEqual(parents["vector.search"], "rag.retrieve")
 
@@ -208,7 +208,9 @@ class TestPrivacy(TracingCase):
         self.upload(self.alice, "penguins.txt", DOCUMENT)
         clear()
         client = TestClient(app, raise_server_exceptions=False)
-        with patch.object(retrieval_service.retriever, "search", side_effect=RuntimeError(PROMPT)):
+        with patch.object(
+            retrieval_service.retriever, "search_vector", side_effect=RuntimeError(PROMPT)
+        ):
             with self.assertLogs("app.api.errors", level="ERROR"):
                 response = client.post(
                     "/chat",

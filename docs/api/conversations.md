@@ -34,8 +34,11 @@ The response holds `conversation_id`, `message_id`, `answer`, `provider`, `model
 `text/event-stream` with these events:
 
 - `delta`: `{"content": "..."}`, repeated.
-- `done`: the same fields as the non-streaming response, sent after the reply is stored.
-- `error`: `{"detail": "..."}`. Nothing is stored.
+- `complete`: the whole answer with its usage (`answer`, `provider`, `model`, `tokens_used`, `latency_ms`, `cost_usd`), sent as soon as the last token is in. The exchange is being stored at that moment, in parallel; there are no ids yet.
+- `done`: the same fields as the non-streaming response, with the stored ids, sent once the reply is stored.
+- `error`: `{"detail": "...", "replay": true|false}`. `replay: true` means nothing was stored and sending the same message again can work (the model failed, or the answer was generated but could not be saved). `replay: false` means it cannot (for example the conversation was deleted meanwhile).
+
+A save that has started finishes even if the client disconnects after `complete`, so an interrupted client can read the answer from `GET /conversations/{id}`. After a dropped connection, check there before resending, to avoid a duplicate message.
 
 Errors found before streaming starts (unknown conversation, unknown model, no provider configured) are ordinary HTTP errors.
 

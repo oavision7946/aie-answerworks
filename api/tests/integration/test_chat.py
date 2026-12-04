@@ -1,3 +1,4 @@
+import threading
 import uuid
 from unittest.mock import patch
 
@@ -6,6 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Conversation, Message
 from app.main import app
+from app.schemas.chat import ChatRequest
+from app.services import chat_service
 from app.services.llm.errors import FAILED, UNAVAILABLE, UNUSABLE, TransientProviderError
 from app.services.llm.registry import ProviderRegistry, get_registry
 from tests.chat_helpers import ChatTestCase
@@ -242,6 +245,10 @@ class TestChatStreaming(ChatCase):
             [data["content"] for event, data in frames if event == "delta"],
             ["one ", "two ", "three"],
         )
+        self.assertEqual([event for event, _ in frames if event != "delta"], ["complete", "done"])
+        complete = next(data for event, data in frames if event == "complete")
+        self.assertEqual(complete["answer"], "one two three")
+        self.assertNotIn("message_id", complete)
         event, done = frames[-1]
         self.assertEqual(event, "done")
         self.assertEqual(done["answer"], "one two three")
@@ -266,7 +273,7 @@ class TestChatStreaming(ChatCase):
 
         frames = self.stream(self.alice, "hello")
 
-        self.assertEqual(frames, [("error", {"detail": UNAVAILABLE})])
+        self.assertEqual(frames, [("error", {"detail": UNAVAILABLE, "replay": True})])
         self.assertEqual(self.stored_messages(), [])
         self.assertEqual(self.stored_conversations(), [])
 
@@ -294,7 +301,9 @@ class TestChatStreaming(ChatCase):
 
         frames = self.stream(self.alice, "b", conversation_id=cid)
 
-        self.assertEqual(frames[-1], ("error", {"detail": "Conversation not found."}))
+        self.assertEqual(
+            frames[-1], ("error", {"detail": "Conversation not found.", "replay": False})
+        )
 
     def test_a_storage_error_is_reported_without_details(self):
         with patch(
@@ -303,5 +312,56 @@ class TestChatStreaming(ChatCase):
         ):
             frames = self.stream(self.alice, "hello")
 
-        self.assertEqual(frames[-1], ("error", {"detail": FAILED}))
+        self.assertEqual(frames[-1], ("error", {"detail": FAILED, "replay": True}))
         self.assertNotIn("leaked", str(frames))
+        self.assertEqual(self.stored_messages(), [])
+
+    def test_the_save_finishes_when_the_client_goes_away_after_the_last_token(self):
+        self.provider.script("one two three")
+        with Session(self.engine, expire_on_commit=False) as db:
+            turn = chat_service.prepare(
+                db, self.alice, ChatRequest(message="bye"), self.registry, 20
+            )
+        saved = threading.Event()
+        original = chat_service._persist
+
+        def persist(*args):
+            try:
+                return original(*args)
+            finally:
+                saved.set()
+
+        events = chat_service.stream_reply(lambda: Session(self.engine), turn)
+        with patch.object(chat_service, "_persist", persist):
+            for chunk in events:
+                if chunk.startswith("event: complete"):
+                    break
+            events.close()  # the client disconnected before `done`
+            self.assertTrue(saved.wait(timeout=5))
+
+        self.assertEqual(
+            sorted(m.content for m in self.stored_messages()), ["bye", "one two three"]
+        )
+
+    def test_the_question_is_embedded_while_the_history_is_read(self):
+        started = threading.Event()
+        history_saw_embedding = []
+        original = chat_service.conversation_repo.recent_messages
+
+        def embed(*args):
+            started.set()
+            return [0.0]
+
+        def recent(*args):
+            history_saw_embedding.append(started.wait(timeout=5))
+            return original(*args)
+
+        cid = self.chat(self.alice, "first").json()["conversation_id"]
+        with (
+            patch("app.services.chat_service.retrieval_service.embed_query", side_effect=embed),
+            patch("app.services.chat_service.retrieval_service.retrieve", return_value=[]),
+            patch("app.services.chat_service.conversation_repo.recent_messages", recent),
+        ):
+            self.chat(self.alice, "second", conversation_id=cid, use_rag=True)
+
+        self.assertEqual(history_saw_embedding, [True])

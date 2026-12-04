@@ -106,6 +106,15 @@ class TestChatStreaming(unittest.TestCase):
         route.respond(200, text=sse(("error", {"detail": "Conversation not found."})))
         with self.assertRaisesRegex(RuntimeError, "Conversation not found."):
             api_client.chat_streaming("x", GPT, None, lambda _: None)
+        route.respond(
+            200, text=sse(("error", {"detail": "Conversation not found.", "replay": False}))
+        )
+        with self.assertRaises(api_client.NotReplayable):
+            api_client.chat_streaming("x", GPT, None, lambda _: None)
+        route.respond(200, text=sse(("error", {"detail": "Could not store.", "replay": True})))
+        with self.assertRaises(RuntimeError) as caught:
+            api_client.chat_streaming("x", GPT, None, lambda _: None)
+        self.assertNotIsInstance(caught.exception, api_client.NotReplayable)
         route.respond(200, text=sse(("delta", {"content": "a"})))
         with self.assertRaisesRegex(RuntimeError, "ended before completion"):
             api_client.chat_streaming("x", GPT, None, lambda _: None)

@@ -50,18 +50,8 @@ class Hit:
     score: float | None  # None when the chunk is shown from history, not from a search
 
 
-def search(
-    db: Session,
-    user: User,
-    query: str,
-    spec: IndexSpec,
-    embedder: Embedder,
-    store: VectorStore,
-    rag: RagConfig,
-    corpus_ids: Sequence[uuid.UUID] | None = None,
-    top_k: int | None = None,
-) -> list[Hit]:
-    """Embed `query` with the index's model and return the best eligible chunks."""
+def embed_query(query: str, spec: IndexSpec, embedder: Embedder) -> list[float]:
+    """Vectorize `query` with the index's embedding model."""
     with tracing.span(
         "embed.query",
         **{
@@ -70,6 +60,20 @@ def search(
         },
     ):
         [vector] = embedder.embed([query])
+    return vector
+
+
+def search_vector(
+    db: Session,
+    user: User,
+    vector: list[float],
+    spec: IndexSpec,
+    store: VectorStore,
+    rag: RagConfig,
+    corpus_ids: Sequence[uuid.UUID] | None = None,
+    top_k: int | None = None,
+) -> list[Hit]:
+    """The best eligible chunks for an already computed query vector."""
     limit = top_k or rag.retrieval.top_k
     with tracing.span(
         "vector.search",
@@ -82,6 +86,22 @@ def search(
         for s in scored
         if s.score >= rag.retrieval.min_score
     ]
+
+
+def search(
+    db: Session,
+    user: User,
+    query: str,
+    spec: IndexSpec,
+    embedder: Embedder,
+    store: VectorStore,
+    rag: RagConfig,
+    corpus_ids: Sequence[uuid.UUID] | None = None,
+    top_k: int | None = None,
+) -> list[Hit]:
+    """Embed `query` with the index's model and return the best eligible chunks."""
+    vector = embed_query(query, spec, embedder)
+    return search_vector(db, user, vector, spec, store, rag, corpus_ids, top_k)
 
 
 def cited(db: Session, user: User, chunk_ids: Sequence[str]) -> list[Hit]:

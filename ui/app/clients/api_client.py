@@ -309,6 +309,10 @@ def call_api(
         raise RuntimeError("The API returned an unexpected response.") from exc
 
 
+class NotReplayable(RuntimeError):
+    """A streaming failure that sending the same message again will not fix."""
+
+
 def _read_stream[R: BaseModel](
     path: str,
     payload: dict[str, Any],
@@ -346,7 +350,10 @@ def _read_stream[R: BaseModel](
                         elif event_type == "done":
                             result = result_model.model_validate(data)
                         elif event_type == "error":
-                            raise RuntimeError(data.get("detail", "The streaming request failed."))
+                            detail = data.get("detail", "The streaming request failed.")
+                            if data.get("replay", True):
+                                raise RuntimeError(detail)
+                            raise NotReplayable(detail)
             except (ValueError, ValidationError) as exc:
                 raise RuntimeError("The API returned an unexpected streaming response.") from exc
     if result is None:

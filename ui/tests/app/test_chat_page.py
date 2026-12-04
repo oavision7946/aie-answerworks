@@ -82,6 +82,61 @@ class TestChatPage(unittest.TestCase):
         self.assertEqual(at.session_state.chat["messages"], [])
         self.assertIsNone(at.session_state.chat["conversation_id"])
 
+    def retry_buttons(self, at):
+        return [b for b in at.button if (b.key or "").startswith("retry-")]
+
+    def test_a_failed_message_can_be_retried(self):
+        self.chat.respond(502, json={"detail": "The AI service is down."})
+        at = new_app(view=CHAT).run()
+        at.chat_input[0].set_value("hi").run()
+        self.assertEqual(len(self.retry_buttons(at)), 1)
+
+        self.chat.respond(json=CHAT_RESULT)
+        self.retry_buttons(at)[0].click().run()
+
+        self.assertFalse(at.exception)
+        self.assertEqual(json.loads(self.chat.calls.last.request.content)["message"], "hi")
+        self.assertEqual(at.session_state.chat["conversation_id"], "c-1")
+        self.assertEqual(self.retry_buttons(at), [])
+        self.assertEqual(len(self.chat.calls), 2)
+
+    def test_a_retry_that_fails_again_offers_another(self):
+        self.chat.respond(502, json={"detail": "The AI service is down."})
+        at = new_app(view=CHAT).run()
+        at.chat_input[0].set_value("hi").run()
+
+        self.retry_buttons(at)[0].click().run()
+
+        self.assertFalse(at.exception)
+        self.assertEqual(len(self.retry_buttons(at)), 1)
+        self.assertEqual(len(self.chat.calls), 2)
+
+    def test_sending_something_new_drops_the_retry(self):
+        self.chat.respond(502, json={"detail": "The AI service is down."})
+        at = new_app(view=CHAT).run()
+        at.chat_input[0].set_value("hi").run()
+
+        self.chat.respond(json=CHAT_RESULT)
+        at.chat_input[0].set_value("something else").run()
+
+        self.assertEqual(self.retry_buttons(at), [])
+        self.assertNotIn("retry", at.session_state.chat)
+
+    def test_a_stream_error_that_cannot_be_replayed_has_no_retry(self):
+        body = (
+            'event: delta\ndata: {"content": "partial"}\n\n'
+            'event: error\ndata: {"detail": "Conversation not found.", "replay": false}\n\n'
+        )
+        self.chat.respond(200, text=body)
+        at = new_app(view=CHAT).run()
+        at.checkbox[0].check()
+        at.chat_input[0].set_value("hi").run()
+
+        self.assertFalse(at.exception)
+        self.assertIn("Conversation not found.", at.error[0].value)
+        self.assertEqual(self.retry_buttons(at), [])
+        self.assertNotIn("partial", rendered(at))
+
     def test_connection_failure_is_shown(self):
         self.chat.mock(side_effect=httpx.ConnectError("refused"))
 

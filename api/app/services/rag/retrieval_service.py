@@ -27,6 +27,14 @@ def citation(hit: Hit) -> Citation:
     )
 
 
+def embed_query(
+    ctx: RagContext, query: str, embedding: str | None, chunking: str | None
+) -> list[float]:
+    """Vectorize a question. Needs no database, so it can run beside other work."""
+    spec = ctx.spec(embedding, chunking)
+    return retriever.embed_query(query, spec, ctx.embedder(spec))
+
+
 def retrieve(
     db: Session,
     user: User,
@@ -36,7 +44,9 @@ def retrieve(
     chunking: str | None,
     corpus_ids: Sequence[uuid.UUID] | None = None,
     top_k: int | None = None,
+    vector: list[float] | None = None,
 ) -> list[Hit]:
+    """Search the index; pass `vector` when the query was already embedded."""
     spec = ctx.spec(embedding, chunking)
     with tracing.span(
         "rag.retrieve",
@@ -47,16 +57,10 @@ def retrieve(
             "answerworks.corpora": len(corpus_ids) if corpus_ids else None,
         },
     ) as current:
-        hits = retriever.search(
-            db,
-            user,
-            query,
-            spec,
-            ctx.embedder(spec),
-            ctx.store,
-            ctx.settings.rag,
-            corpus_ids,
-            top_k,
+        if vector is None:
+            vector = retriever.embed_query(query, spec, ctx.embedder(spec))
+        hits = retriever.search_vector(
+            db, user, vector, spec, ctx.store, ctx.settings.rag, corpus_ids, top_k
         )
         current.set_attribute("answerworks.hits", len(hits))
         return hits

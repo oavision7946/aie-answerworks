@@ -119,7 +119,7 @@ One chat request is one trace:
 | `POST /chat` | The API's HTTP handling (one span per request, named after the route) | `http.route`, `http.response.status_code`, `answerworks.request_id` |
 | `chat.prepare` | Checking the conversation, choosing the model, retrieving passages, building the prompt | `answerworks.provider`, `answerworks.model`, `answerworks.use_rag`, `answerworks.citations` |
 | `rag.retrieve` | Retrieval for the question | `answerworks.embedding`, `answerworks.chunking`, `answerworks.top_k`, `answerworks.hits` |
-| `embed.query` / `embed.batch` | Embedding the question; each call to the embedding provider | `answerworks.provider`, `answerworks.model`, `answerworks.texts` |
+| `embed.query` / `embed.batch` | Embedding the question (in a chat request it runs beside the history read, so it sits under `chat.prepare`, not under `rag.retrieve`); each call to the embedding provider | `answerworks.provider`, `answerworks.model`, `answerworks.texts` |
 | `vector.search` | Similarity search | `db.system`, `answerworks.top_k`, `answerworks.rows` |
 | `llm.complete` / `llm.stream` | The call to the model server | `answerworks.provider`, `answerworks.model`, `answerworks.tokens.input`, `answerworks.tokens.output`; for streams also `answerworks.time_to_first_token_ms` |
 | `chat.persist` | Storing the exchange | `answerworks.conversation_id` |

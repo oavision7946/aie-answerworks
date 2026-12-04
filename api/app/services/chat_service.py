@@ -3,7 +3,9 @@
 import logging
 import uuid
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
+from contextvars import copy_context
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -93,15 +95,30 @@ def _prepare(
 ) -> Turn:
     started_at = datetime.now(UTC)
     conversation = None
-    history: list[ChatMessage] = []
     if request.conversation_id is not None:
         conversation = conversation_service.get(db, user, request.conversation_id)
-        stored = conversation_repo.recent_messages(db, conversation.id, history_messages)
-        history = [ChatMessage(m.role.value, m.content) for m in stored]
-    resolved = _resolve(registry, request, conversation)
     question = request.message
     citations: list[Citation] = []
-    if request.use_rag and rag is not None:
+    # Embedding the question needs no database, so it runs beside the history read; the vector
+    # search follows on this session (a session is not shared between threads).
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        embedding = None
+        if request.use_rag and rag is not None:
+            embedding = pool.submit(
+                copy_context().run,
+                retrieval_service.embed_query,
+                rag,
+                request.message,
+                request.embedding,
+                request.chunking,
+            )
+        history: list[ChatMessage] = []
+        if conversation is not None:
+            stored = conversation_repo.recent_messages(db, conversation.id, history_messages)
+            history = [ChatMessage(m.role.value, m.content) for m in stored]
+        resolved = _resolve(registry, request, conversation)
+        vector = embedding.result() if embedding is not None else None
+    if rag is not None and vector is not None:
         hits = retrieval_service.retrieve(
             db,
             user,
@@ -110,6 +127,7 @@ def _prepare(
             request.embedding,
             request.chunking,
             request.corpus_ids,
+            vector=vector,
         )
         citations = [retrieval_service.citation(hit) for hit in hits]
         if hits:
@@ -172,23 +190,46 @@ def reply(db: Session, turn: Turn) -> ChatResponse:
     return _persist(db, turn, answer)
 
 
-def stream_reply(session_factory: SessionFactory, turn: Turn) -> Iterator[str]:
-    """Server-sent events: `delta` per chunk, then `done` with the stored ids (or `error`).
+# Saves started by a stream run here, not in the response generator, so a save that has begun
+# finishes even when the client disconnects (the answer is then in the conversation).
+_savers = ThreadPoolExecutor(max_workers=8, thread_name_prefix="chat-save")
 
-    The request's own session may be closed by the time streaming ends, so the reply is saved
-    with a fresh one.
+
+def _persist_fresh(
+    session_factory: SessionFactory, turn: Turn, answer: AskResponse
+) -> ChatResponse:
+    with session_factory() as db:
+        return _persist(db, turn, answer)
+
+
+def stream_reply(session_factory: SessionFactory, turn: Turn) -> Iterator[str]:
+    """Server-sent events: `delta` per chunk, then `complete`, then `done` (or `error`).
+
+    `complete` carries the whole answer and its usage as soon as the last token is in; the save
+    runs beside it and `done` follows once the exchange is stored (with the stored ids). An
+    `error` has `replay: true` when sending the same message again can succeed: the model failed,
+    or the answer was generated but could not be stored (nothing is kept in either case).
+    The request's own session may be closed by then, so the save uses a fresh one.
     """
     for event_type, data in service.stream_events(turn.prompt, turn.resolved):
-        if event_type != "done":
+        if event_type == "error":
+            yield service.sse_event("error", {**data, "replay": True})
+        elif event_type != "done":
             yield service.sse_event(event_type, data)
-            continue
-        try:
-            with session_factory() as db:
-                stored = _persist(db, turn, AskResponse(**data))
-        except ConversationNotFoundError:
-            yield service.sse_event("error", {"detail": "Conversation not found."})
-        except Exception:
-            logger.exception("Could not store the streamed reply")
-            yield service.sse_event("error", {"detail": FAILED})
         else:
-            yield service.sse_event("done", stored.model_dump(mode="json"))
+            answer = AskResponse(**data)
+            saving = _savers.submit(
+                copy_context().run, _persist_fresh, session_factory, turn, answer
+            )
+            yield service.sse_event("complete", answer.model_dump(mode="json"))
+            try:
+                stored = saving.result()
+            except ConversationNotFoundError:
+                yield service.sse_event(
+                    "error", {"detail": "Conversation not found.", "replay": False}
+                )
+            except Exception:
+                logger.exception("Could not store the streamed reply")
+                yield service.sse_event("error", {"detail": FAILED, "replay": True})
+            else:
+                yield service.sse_event("done", stored.model_dump(mode="json"))

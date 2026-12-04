@@ -21,4 +21,4 @@ Errors are JSON with a `detail` message. Provider failures are reported with saf
 
 ## Streaming
 
-`/ask` and `/chat` accept `"stream": true` and answer with server-sent events: `delta` events carrying text, then one `done` event with usage (and the stored ids for chat), or an `error` event.
+`/ask` and `/chat` accept `"stream": true` and answer with server-sent events: `delta` events carrying text, then one `done` event with usage (and the stored ids for chat), or an `error` event. `/chat` adds a `complete` event before `done` (see [conversations](conversations.md)).
