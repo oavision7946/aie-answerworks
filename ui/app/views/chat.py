@@ -1,5 +1,8 @@
 """Chat: a conversation that is stored and remembered (POST /chat)."""
 
+import uuid
+from functools import partial
+
 import httpx
 import streamlit as st
 
@@ -46,13 +49,15 @@ for message in state["messages"]:
 retry_shown = False
 retry_slot = None
 prompt = st.chat_input("Message...")
+request_key = uuid.uuid4().hex  # one per message; a retry reuses the failed message's key
 if prompt:
     state.pop("retry", None)  # a new message replaces the one that failed
 elif state.get("retry"):
     retry_shown = True
     retry_slot = st.empty()
     if retry_slot.button("Retry the last message", key="retry-last"):
-        prompt = state.pop("retry")
+        pending = state.pop("retry")
+        prompt, request_key = pending["prompt"], pending["key"]
 
 if prompt:
     with st.chat_message("user"):
@@ -63,7 +68,7 @@ if prompt:
         try:
             if stream_responses:
                 result = auth.call_authenticated(
-                    chat_streaming,
+                    partial(chat_streaming, request_key=request_key),
                     prompt,
                     selected_model,
                     chat_state.current_id(),
@@ -73,28 +78,29 @@ if prompt:
             else:
                 with st.spinner("Thinking..."):
                     result = auth.call_authenticated(
-                        chat, prompt, selected_model, chat_state.current_id(), rag_choice
+                        partial(chat, request_key=request_key),
+                        prompt,
+                        selected_model,
+                        chat_state.current_id(),
+                        rag_choice,
                     )
         except (httpx.HTTPError, RuntimeError) as exc:
-            # The API stores a message only after it is answered, so nothing was saved, unless
-            # the connection dropped after the reply was generated: it may be under Conversations.
+            # The API stores a message only after it is answered. If the connection dropped
+            # after that, the client already looked the saved answer up by its request key, so
+            # reaching this point means nothing was saved (Retry reuses the key, so it is safe).
             answer_placeholder.empty()
             st.error(f"{exc} Your message was not saved; send it again.")
             if isinstance(exc, NotReplayable):
                 state.pop("retry", None)
             else:
-                state["retry"] = prompt
+                state["retry"] = {"prompt": prompt, "key": request_key}
                 if not retry_shown:  # a rerun shows the button above the input from now on
                     st.button("Retry the last message", key="retry-last")
-                st.caption(
-                    "Use Retry, or check Conversations first if the connection dropped: "
-                    "the reply may already be saved."
-                )
+                st.caption("Retry resends it; if it was saved after all, you get that answer.")
         else:
             if retry_slot is not None:  # the retry worked
                 retry_slot.empty()
-            if not stream_responses:
-                answer_placeholder.markdown(result.answer)
+            answer_placeholder.markdown(result.answer)  # also replaces a cut-off partial stream
             render_metadata(result)
             render_sources(result.citations)
             state["conversation_id"] = result.conversation_id

@@ -18,6 +18,7 @@ PROTECTED = [
     ("get", "/admin/users"),
     ("get", "/monitoring/status"),
     ("post", "/monitoring/token"),
+    ("get", "/chat/requests/abcdefgh12345678"),
 ]
 
 

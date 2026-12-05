@@ -24,6 +24,10 @@ class TestChatPage(unittest.TestCase):
         mock.get(f"{BASE}/rag/options").respond(json=RAG_OPTIONS)
         self.models = mock.get(f"{BASE}/models").respond(json=ONE)
         self.chat = mock.post(f"{BASE}/chat").respond(json=CHAT_RESULT)
+        # Nothing was saved unless a test says so.
+        self.lookup = mock.get(url__regex=rf"{BASE}/chat/requests/.+").respond(
+            404, json={"detail": "No saved answer for this request."}
+        )
         self.mock = mock
 
     def test_empty_chat_shows_the_welcome(self):
@@ -39,6 +43,7 @@ class TestChatPage(unittest.TestCase):
 
         self.assertFalse(at.exception)
         first = json.loads(self.chat.calls.last.request.content)
+        self.assertRegex(first.pop("request_key"), r"^[0-9a-f]{32}$")
         self.assertEqual(
             first, {"message": "What is RAG?", "model": "gpt-4o-mini", "provider": "openai"}
         )
@@ -99,6 +104,45 @@ class TestChatPage(unittest.TestCase):
         self.assertEqual(at.session_state.chat["conversation_id"], "c-1")
         self.assertEqual(self.retry_buttons(at), [])
         self.assertEqual(len(self.chat.calls), 2)
+
+    def test_a_retry_reuses_the_request_key(self):
+        self.chat.respond(502, json={"detail": "The AI service is down."})
+        at = new_app(view=CHAT).run()
+        at.chat_input[0].set_value("hi").run()
+        first_key = json.loads(self.chat.calls.last.request.content)["request_key"]
+
+        self.chat.respond(json=CHAT_RESULT)
+        self.retry_buttons(at)[0].click().run()
+
+        self.assertEqual(json.loads(self.chat.calls.last.request.content)["request_key"], first_key)
+        self.assertEqual(self.lookup.calls.last.request.url.path, f"/chat/requests/{first_key}")
+
+    def test_an_answer_saved_despite_the_failure_is_shown_instead_of_an_error(self):
+        self.chat.mock(side_effect=httpx.ReadError("connection dropped"))
+        self.lookup.respond(json=CHAT_RESULT)
+
+        at = new_app(view=CHAT).run()
+        at.chat_input[0].set_value("hi").run()
+
+        self.assertFalse(at.exception)
+        self.assertEqual(len(at.error), 0)
+        self.assertEqual(self.retry_buttons(at), [])
+        self.assertEqual(at.session_state.chat["conversation_id"], "c-1")
+        self.assertEqual(
+            [m["role"] for m in at.session_state.chat["messages"]], ["user", "assistant"]
+        )
+
+    def test_a_stream_cut_before_done_shows_the_saved_answer(self):
+        self.chat.respond(200, text='event: delta\ndata: {"content": "par"}\n\n')
+        self.lookup.respond(json={**CHAT_RESULT, "answer": "Saved answer"})
+
+        at = new_app(view=CHAT).run()
+        at.checkbox[0].check()
+        at.chat_input[0].set_value("hi").run()
+
+        self.assertFalse(at.exception)
+        self.assertEqual(len(at.error), 0)
+        self.assertEqual(at.session_state.chat["messages"][-1]["content"], "Saved answer")
 
     def test_a_retry_that_fails_again_offers_another(self):
         self.chat.respond(502, json={"detail": "The AI service is down."})

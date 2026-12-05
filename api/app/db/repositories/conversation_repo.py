@@ -77,6 +77,7 @@ def add_exchange(
     retrieved_chunk_ids: list[str] | None = None,
     use_rag: bool = False,
     corpus_ids: list[str] | None = None,
+    request_key: str | None = None,
 ) -> Message:
     """Store a user message and the assistant reply together, so a failed call leaves no trace."""
     answered_at = max(datetime.now(UTC), started_at + timedelta(microseconds=1))
@@ -98,6 +99,7 @@ def add_exchange(
         latency_ms=latency_ms,
         cost_usd=cost_usd,
         retrieved_chunk_ids=retrieved_chunk_ids or [],
+        request_key=request_key,
         created_at=answered_at,
     )
     db.add(reply)
@@ -109,3 +111,14 @@ def add_exchange(
     db.add(conversation)
     db.commit()
     return reply
+
+
+def reply_for_request(db: Session, user_id: uuid.UUID, request_key: str) -> Message | None:
+    """The assistant reply saved for this user's request key, if any."""
+    query = (
+        select(Message)
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .where(Conversation.user_id == user_id, Message.request_key == request_key)
+        .limit(1)
+    )
+    return db.scalar(query)

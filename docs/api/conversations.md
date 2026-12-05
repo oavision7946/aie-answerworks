@@ -26,6 +26,7 @@ curl -s localhost:8000/chat -H "Authorization: Bearer $TOKEN" -H 'Content-Type: 
 | `conversation_id` | Omit to start a new conversation, titled from the first 60 characters of the message |
 | `provider`, `model` | Optional. Omitted: the conversation's last model, then the default model. If the stored model is no longer configured, the default is used |
 | `stream` | `true` returns server-sent events |
+| `request_key` | Optional, 8 to 64 characters (letters, digits, `-`, `_`), unique per request, for example a UUID without dashes. Makes a resend safe (see below) |
 
 The response holds `conversation_id`, `message_id`, `answer`, `provider`, `model`, `tokens_used`, `latency_ms` and `cost_usd` (`null` when the model has no pricing).
 
@@ -38,7 +39,17 @@ The response holds `conversation_id`, `message_id`, `answer`, `provider`, `model
 - `done`: the same fields as the non-streaming response, with the stored ids, sent once the reply is stored.
 - `error`: `{"detail": "...", "replay": true|false}`. `replay: true` means nothing was stored and sending the same message again can work (the model failed, or the answer was generated but could not be saved). `replay: false` means it cannot (for example the conversation was deleted meanwhile).
 
-A save that has started finishes even if the client disconnects after `complete`, so an interrupted client can read the answer from `GET /conversations/{id}`. After a dropped connection, check there before resending, to avoid a duplicate message.
+A save that has started finishes even if the client disconnects after `complete`.
+
+### Request keys: finding out whether a request was saved
+
+Send a `request_key` with each message and keep it. After a dropped connection or any failure:
+
+- `GET /chat/requests/{request_key}` returns the stored answer (the same fields as the non-streaming response, with `citations`), or `404` when nothing was saved. Keys belong to the user who sent them.
+- On `404`, nothing was stored: send the message again, with the same key.
+- Resending a key that was already saved does not run the model again. It returns the stored answer (as JSON, or as `complete` then `done` events when streaming), so a retry can never create a duplicate message.
+
+The key is stored with the assistant reply. Using the same key for a different message returns the first answer, so make a new key for each new message. Two simultaneous requests with the same key are not serialised: send one at a time.
 
 Errors found before streaming starts (unknown conversation, unknown model, no provider configured) are ordinary HTTP errors.
 

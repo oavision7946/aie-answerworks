@@ -229,6 +229,101 @@ class TestChatFailures(ChatCase):
         self.assertEqual(self.stored_messages(), [])
 
 
+KEY = "req-0123456789"
+
+
+class TestRequestKey(ChatCase):
+    def test_a_saved_request_is_answered_from_storage_not_run_again(self):
+        first = self.chat(self.alice, "hello", request_key=KEY).json()
+        self.provider.calls.clear()
+
+        again = self.chat(self.alice, "hello", request_key=KEY)
+
+        self.assertEqual(again.status_code, 200)
+        self.assertEqual(again.json(), first)
+        self.assertEqual(self.provider.calls, [])
+        self.assertEqual(len(self.stored_messages()), 2)
+
+    def test_streaming_a_saved_request_replays_complete_and_done(self):
+        first = self.chat(self.alice, "hello", request_key=KEY).json()
+        self.provider.calls.clear()
+
+        response = self.chat(self.alice, "hello", request_key=KEY, stream=True)
+        frames = sse_frames(response.text)
+
+        self.assertEqual([event for event, _ in frames], ["complete", "done"])
+        self.assertEqual(frames[1][1]["message_id"], first["message_id"])
+        self.assertEqual(frames[0][1]["answer"], first["answer"])
+        self.assertEqual(self.provider.calls, [])
+
+    def test_lookup_returns_the_saved_answer_or_404(self):
+        headers = self.as_user(self.alice)
+        missing = self.client.get(f"/chat/requests/{KEY}", headers=headers)
+        saved = self.chat(self.alice, "hello", request_key=KEY).json()
+
+        found = self.client.get(f"/chat/requests/{KEY}", headers=headers)
+
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(found.status_code, 200)
+        self.assertEqual(found.json(), saved)
+
+    def test_keys_belong_to_their_user(self):
+        self.chat(self.alice, "private", request_key=KEY)
+
+        lookup = self.client.get(f"/chat/requests/{KEY}", headers=self.as_user(self.bob))
+        other = self.chat(self.bob, "mine", request_key=KEY).json()
+
+        self.assertEqual(lookup.status_code, 404)
+        self.assertEqual(other["answer"], "Echo: mine")
+
+    def test_a_failed_request_leaves_nothing_to_find(self):
+        self.provider.script(*[TransientProviderError("boom")] * 3)
+        self.chat(self.alice, "hello", request_key=KEY)
+
+        lookup = self.client.get(f"/chat/requests/{KEY}", headers=self.as_user(self.alice))
+
+        self.assertEqual(lookup.status_code, 404)
+
+    def test_a_streamed_answer_can_be_found_after_the_client_left(self):
+        self.provider.script("one two three")
+        with Session(self.engine, expire_on_commit=False) as db:
+            turn = chat_service.prepare(
+                db, self.alice, ChatRequest(message="bye", request_key=KEY), self.registry, 20
+            )
+        saved = threading.Event()
+        original = chat_service._persist
+
+        def persist(*args):
+            try:
+                return original(*args)
+            finally:
+                saved.set()
+
+        events = chat_service.stream_reply(lambda: Session(self.engine), turn)
+        with patch.object(chat_service, "_persist", persist):
+            for chunk in events:
+                if chunk.startswith("event: complete"):
+                    break
+            events.close()
+            self.assertTrue(saved.wait(timeout=5))
+
+        found = self.client.get(f"/chat/requests/{KEY}", headers=self.as_user(self.alice))
+        self.assertEqual(found.json()["answer"], "one two three")
+
+    def test_the_key_must_be_well_formed(self):
+        for bad in ("short", "has space in it!", "x" * 65):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.chat(self.alice, "hi", request_key=bad).status_code, 422)
+
+    def test_citations_come_back_with_the_stored_answer(self):
+        # An answer without passages has none; the field is present and empty.
+        self.chat(self.alice, "hello", request_key=KEY)
+
+        found = self.client.get(f"/chat/requests/{KEY}", headers=self.as_user(self.alice))
+
+        self.assertEqual(found.json()["citations"], [])
+
+
 class TestChatStreaming(ChatCase):
     def stream(self, user, message="hello", **body):
         response = self.chat(user, message, stream=True, **body)

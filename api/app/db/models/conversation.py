@@ -62,6 +62,8 @@ class Message(Base):
     latency_ms: Mapped[int | None] = mapped_column(Integer, default=None)
     cost_usd: Mapped[float | None] = mapped_column(Float, default=None)
     retrieved_chunk_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Client-chosen key of the chat request that produced this reply (assistant messages only).
+    request_key: Mapped[str | None] = mapped_column(String(64), index=True, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")

@@ -372,7 +372,7 @@ curl -N -s localhost:8000/chat -H "Authorization: Bearer $TOKEN" -H 'Content-Typ
   -d "{\"conversation_id\": \"$CID\", \"message\": \"Say hello\", \"stream\": true}"
 ```
 
-You get `delta` events, a `complete` event with the whole answer once the last token is in, and a final `done` event with the stored message id (the exchange is saved in parallel with `complete`; an `error` event with `"replay": true` means nothing was stored and you can send it again). Add `"provider"` and `"model"` (ids from `GET /models`) to answer with a different model; the conversation then remembers it for the next message. A message is stored only after the model answered, so a failed call leaves nothing behind and you can simply send it again.
+You get `delta` events, a `complete` event with the whole answer once the last token is in, and a final `done` event with the stored message id (the exchange is saved in parallel with `complete`; an `error` event with `"replay": true` means nothing was stored and you can send it again). Send a `request_key` with each message: `GET /chat/requests/{key}` returns the saved answer or 404, and resending a saved key returns the stored answer instead of running the model again. Add `"provider"` and `"model"` (ids from `GET /models`) to answer with a different model; the conversation then remembers it for the next message. A message is stored only after the model answered, so a failed call leaves nothing behind and you can simply send it again.
 
 **6. List, rename, delete**
 

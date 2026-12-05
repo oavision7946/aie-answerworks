@@ -119,6 +119,7 @@ class MigrationChecks:
                 "latency_ms",
                 "cost_usd",
                 "retrieved_chunk_ids",
+                "request_key",
                 "created_at",
             },
         )
@@ -150,6 +151,20 @@ class MigrationChecks:
         with engine.connect() as connection:
             roles = dict(connection.exec_driver_sql("SELECT email, role FROM users").all())
         self.assertEqual(roles, {"watch@example.com": "user", "root@example.com": "admin"})
+        command.upgrade(cfg, "head")  # and back again
+
+    def test_request_key_column_goes_away_on_downgrade(self):
+        cfg = alembic_config(self.url)
+        command.upgrade(cfg, "head")
+        engine = create_db_engine(self.url)
+        self.assertIn(
+            "ix_messages_request_key", {i["name"] for i in inspect(engine).get_indexes("messages")}
+        )
+
+        command.downgrade(cfg, "0005")
+
+        columns = {c["name"] for c in inspect(create_db_engine(self.url)).get_columns("messages")}
+        self.assertNotIn("request_key", columns)
         command.upgrade(cfg, "head")  # and back again
 
     def test_upgrade_is_repeatable(self):

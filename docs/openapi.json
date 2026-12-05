@@ -269,6 +269,18 @@
             ],
             "title": "Provider"
           },
+          "request_key": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{8,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Key"
+          },
           "stream": {
             "default": false,
             "title": "Stream",
@@ -2529,7 +2541,7 @@
     },
     "/chat": {
       "post": {
-        "description": "Send a message. Without `conversation_id` a new conversation is started.\n\nWith `stream: true` the response is server-sent events (`delta`, then `done` or `error`).\nThe exchange is stored only after the model answers successfully.",
+        "description": "Send a message. Without `conversation_id` a new conversation is started.\n\nWith `stream: true` the response is server-sent events (`delta`, `complete`, then `done` or\n`error`). The exchange is stored only after the model answers successfully. With a\n`request_key` that was already saved, the stored answer is returned and the model is not run.",
         "operationId": "chat_chat_post",
         "requestBody": {
           "content": {
@@ -2569,6 +2581,54 @@
           }
         ],
         "summary": "Chat",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/chat/requests/{request_key}": {
+      "get": {
+        "description": "The stored answer to an earlier `POST /chat` with this `request_key`, or 404 if not saved.\n\nUse it after a dropped connection: a 404 means nothing was stored, so sending the message\nagain is safe.",
+        "operationId": "chat_request_chat_requests__request_key__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_key",
+            "required": true,
+            "schema": {
+              "title": "Request Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Chat Request",
         "tags": [
           "chat"
         ]

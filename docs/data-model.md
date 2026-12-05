@@ -35,6 +35,7 @@ PostgreSQL, managed with Alembic (`make migrate`). A test checks that the models
 | content | Text |
 | provider, model, tokens_used, latency_ms, cost_usd | Set on assistant messages; `cost_usd` is null for models without pricing |
 | retrieved_chunk_ids | The chunks an answer was grounded in (its citations); empty without documents |
+| request_key | The client-chosen key of the chat request that produced an assistant reply (indexed, null otherwise); used to look a request up after a dropped connection |
 | created_at | Orders the messages. A user message and its reply are saved together |
 
 ## corpora

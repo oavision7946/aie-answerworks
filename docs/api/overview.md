@@ -12,7 +12,7 @@ Every route except `/health`, `/health/ready`, `/auth/login` and `/auth/refresh`
 | Metrics | `GET /metrics` (Prometheus; needs `METRICS_TOKEN`, off without it) | [Observability](../observability.md) |
 | Models | `GET /models` | |
 | Questions | `POST /ask` (one stateless question; nothing is stored) | |
-| Chat | `POST /chat`, `/conversations` | [Conversations and chat](conversations.md) |
+| Chat | `POST /chat`, `GET /chat/requests/{key}`, `/conversations` | [Conversations and chat](conversations.md) |
 | Documents | `/documents`, `/corpora`, `/rag/options`, `/rag/search` | [Documents, corpora and retrieval](documents.md) |
 
 ## Errors

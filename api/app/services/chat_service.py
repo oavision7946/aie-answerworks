@@ -44,6 +44,7 @@ class Turn:
     use_rag: bool = False
     corpus_ids: list[str] | None = None
     citations: list[Citation] = field(default_factory=list)
+    request_key: str | None = None
 
 
 def _resolve(
@@ -142,6 +143,7 @@ def _prepare(
         use_rag=request.use_rag,
         corpus_ids=[str(i) for i in request.corpus_ids] if request.corpus_ids else None,
         citations=citations,
+        request_key=request.request_key,
     )
 
 
@@ -176,6 +178,7 @@ def _store(db: Session, turn: Turn, answer: AskResponse) -> ChatResponse:
         retrieved_chunk_ids=[str(c.chunk_id) for c in turn.citations],
         use_rag=turn.use_rag,
         corpus_ids=turn.corpus_ids,
+        request_key=turn.request_key,
     )
     return ChatResponse(
         conversation_id=conversation.id,
@@ -183,6 +186,34 @@ def _store(db: Session, turn: Turn, answer: AskResponse) -> ChatResponse:
         citations=turn.citations,
         **answer.model_dump(),
     )
+
+
+def saved_response(db: Session, user: User, request_key: str) -> ChatResponse | None:
+    """The stored answer to an earlier request with this key (from any connection), if saved."""
+    stored = conversation_repo.reply_for_request(db, user.id, request_key)
+    if stored is None:
+        return None
+    hits = retriever.cited(db, user, stored.retrieved_chunk_ids)
+    return ChatResponse(
+        conversation_id=stored.conversation_id,
+        message_id=stored.id,
+        answer=stored.content,
+        provider=stored.provider or "",
+        model=stored.model or "",
+        tokens_used=stored.tokens_used or 0,
+        latency_ms=stored.latency_ms or 0,
+        cost_usd=stored.cost_usd,
+        citations=[retrieval_service.citation(hit) for hit in hits],
+    )
+
+
+def replay_saved(saved: ChatResponse) -> Iterator[str]:
+    """The events for a request that was already answered: `complete`, then `done`."""
+    complete = AskResponse(
+        **saved.model_dump(exclude={"conversation_id", "message_id", "citations"})
+    )
+    yield service.sse_event("complete", complete.model_dump(mode="json"))
+    yield service.sse_event("done", saved.model_dump(mode="json"))
 
 
 def reply(db: Session, turn: Turn) -> ChatResponse:

@@ -358,6 +358,8 @@ def _read_stream[R: BaseModel](
                 raise RuntimeError("The API returned an unexpected streaming response.") from exc
     if result is None:
         raise RuntimeError("The API stream ended before completion metadata was returned.")
+    if not answer:  # a request that was already saved is replayed without deltas
+        render_answer(getattr(result, "answer", ""))
     return result
 
 
@@ -428,9 +430,15 @@ def get_me(token: str | None = None) -> UserInfo:
 
 
 def _chat_payload(
-    message: str, model: ModelInfo, conversation_id: str | None, rag: RagChoice | None
+    message: str,
+    model: ModelInfo,
+    conversation_id: str | None,
+    rag: RagChoice | None,
+    request_key: str | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {"message": message, "model": model.id}
+    if request_key:
+        payload["request_key"] = request_key
     if model.provider:
         payload["provider"] = model.provider
     if conversation_id:
@@ -441,15 +449,40 @@ def _chat_payload(
     return payload
 
 
+def find_saved_chat(request_key: str, token: str | None = None) -> ChatResponse | None:
+    """The stored answer to an earlier chat request, or None when nothing was saved."""
+    try:
+        return _parse(_send("GET", f"/chat/requests/{request_key}", token), ChatResponse)
+    except (httpx.HTTPError, RuntimeError):
+        return None
+
+
+def _recovered(request_key: str | None, token: str | None, failure: Exception) -> ChatResponse:
+    """After a failed or interrupted chat call: the answer if it was saved anyway, else re-raise.
+
+    The server stores the exchange even when the client has gone away, so a dropped connection
+    does not mean the message was lost. Failures that resending cannot fix are not second-guessed.
+    """
+    if request_key and not isinstance(failure, AuthExpired | NotReplayable):
+        saved = find_saved_chat(request_key, token)
+        if saved is not None:
+            return saved
+    raise failure
+
+
 def chat(
     message: str,
     model: ModelInfo,
     conversation_id: str | None,
     rag: RagChoice | None = None,
     token: str | None = None,
+    request_key: str | None = None,
 ) -> ChatResponse:
-    payload = _chat_payload(message, model, conversation_id, rag)
-    return _parse(_send("POST", "/chat", token, payload), ChatResponse)
+    payload = _chat_payload(message, model, conversation_id, rag, request_key)
+    try:
+        return _parse(_send("POST", "/chat", token, payload), ChatResponse)
+    except (httpx.HTTPError, RuntimeError) as exc:
+        return _recovered(request_key, token, exc)
 
 
 def chat_streaming(
@@ -459,9 +492,13 @@ def chat_streaming(
     render_answer: Callable[[str], Any],
     rag: RagChoice | None = None,
     token: str | None = None,
+    request_key: str | None = None,
 ) -> ChatResponse:
-    payload = _chat_payload(message, model, conversation_id, rag)
-    return _read_stream("/chat", payload, token, render_answer, ChatResponse)
+    payload = _chat_payload(message, model, conversation_id, rag, request_key)
+    try:
+        return _read_stream("/chat", payload, token, render_answer, ChatResponse)
+    except (httpx.HTTPError, RuntimeError) as exc:
+        return _recovered(request_key, token, exc)
 
 
 def list_conversations(token: str | None = None) -> list[ConversationInfo]:

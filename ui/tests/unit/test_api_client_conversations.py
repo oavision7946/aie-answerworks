@@ -80,6 +80,81 @@ class TestChat(unittest.TestCase):
             api_client.chat("x", GPT, None)
 
 
+KEY = "0123456789abcdef"
+
+
+class TestSavedChatLookup(unittest.TestCase):
+    @respx.mock
+    def test_the_request_key_is_sent_and_a_saved_answer_is_found(self):
+        route = respx.post(f"{BASE}/chat").respond(json=CHAT)
+
+        api_client.chat("hello", GPT, None, token="t", request_key=KEY)
+
+        self.assertEqual(sent(route)["request_key"], KEY)
+        respx.get(f"{BASE}/chat/requests/{KEY}").respond(json=CHAT)
+        self.assertEqual(api_client.find_saved_chat(KEY, "t").message_id, "m-1")
+
+    @respx.mock
+    def test_nothing_saved_or_an_unreachable_api_is_none(self):
+        route = respx.get(f"{BASE}/chat/requests/{KEY}")
+        route.respond(404, json={"detail": "No saved answer for this request."})
+        self.assertIsNone(api_client.find_saved_chat(KEY))
+        route.mock(side_effect=httpx.ConnectError("down"))
+        self.assertIsNone(api_client.find_saved_chat(KEY))
+
+    @respx.mock
+    def test_a_failed_call_returns_the_answer_if_it_was_saved(self):
+        respx.post(f"{BASE}/chat").mock(side_effect=httpx.ReadError("dropped"))
+        respx.get(f"{BASE}/chat/requests/{KEY}").respond(json=CHAT)
+
+        result = api_client.chat("hello", GPT, None, request_key=KEY)
+
+        self.assertEqual(result.message_id, "m-1")
+
+    @respx.mock
+    def test_a_failed_call_keeps_its_error_when_nothing_was_saved(self):
+        respx.post(f"{BASE}/chat").respond(502, json={"detail": "The AI service is down."})
+        respx.get(f"{BASE}/chat/requests/{KEY}").respond(404, json={"detail": "none"})
+
+        with self.assertRaisesRegex(RuntimeError, "The AI service is down."):
+            api_client.chat("hello", GPT, None, request_key=KEY)
+
+    @respx.mock
+    def test_expired_sessions_and_unreplayable_errors_are_not_second_guessed(self):
+        lookup = respx.get(f"{BASE}/chat/requests/{KEY}").respond(json=CHAT)
+        respx.post(f"{BASE}/chat").respond(401, json={"detail": "expired"})
+        with self.assertRaises(AuthExpired):
+            api_client.chat("hello", GPT, None, request_key=KEY)
+        respx.post(f"{BASE}/chat").respond(
+            200, text=sse(("error", {"detail": "Conversation not found.", "replay": False}))
+        )
+        with self.assertRaises(api_client.NotReplayable):
+            api_client.chat_streaming("x", GPT, None, lambda _: None, request_key=KEY)
+        self.assertEqual(lookup.call_count, 0)
+
+    @respx.mock
+    def test_a_cut_stream_returns_the_saved_answer(self):
+        respx.post(f"{BASE}/chat").respond(200, text=sse(("delta", {"content": "Hi"})))
+        respx.get(f"{BASE}/chat/requests/{KEY}").respond(json=CHAT)
+        seen: list[str] = []
+
+        result = api_client.chat_streaming("x", GPT, None, seen.append, request_key=KEY)
+
+        self.assertEqual(result.answer, "Hi")
+        self.assertEqual(seen, ["Hi"])
+
+    @respx.mock
+    def test_an_already_saved_request_streams_without_deltas_and_is_still_shown(self):
+        respx.post(f"{BASE}/chat").respond(
+            200, text=sse(("complete", {"answer": "Hi"}), ("done", CHAT))
+        )
+        seen: list[str] = []
+
+        api_client.chat_streaming("x", GPT, None, seen.append, request_key=KEY)
+
+        self.assertEqual(seen, ["Hi"])
+
+
 class TestChatStreaming(unittest.TestCase):
     @respx.mock
     def test_streams_deltas_and_returns_stored_ids(self):

@@ -30,7 +30,7 @@ The Chat sidebar has an **Answer from my documents** switch. When it is on, **Re
 
 Chat remembers; Ask does not. They use the same providers, models, streaming and usage reporting, so you can start a conversation or just fire a question without leaving a trace.
 
-When a chat message fails, the page says so and that the message was not saved: the API stores a message only after the model has answered, so sending it again is safe. A **Retry the last message** button resends it (it is not offered when retrying cannot help, for example when the conversation was deleted). If the connection dropped while streaming, the reply may already be saved: look under Conversations before retrying.
+When a chat message fails, the page says so and that the message was not saved: the API stores a message only after the model has answered, so sending it again is safe. Each message is sent with a request key. If the connection drops, the page asks the API whether the message was saved and, if so, shows that answer instead of an error. Otherwise a **Retry the last message** button resends it with the same key (it is not offered when retrying cannot help, for example when the conversation was deleted), so a retry never duplicates a message.
 
 ## Security notes
 

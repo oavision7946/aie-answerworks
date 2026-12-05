@@ -36,6 +36,9 @@ class ChatRequest(BaseModel):
     # Embedding model and splitter whose index is searched; omitted -> the configured defaults.
     embedding: StrictStr | None = None
     chunking: StrictStr | None = None
+    # Your own unique id for this request (e.g. a UUID). It makes a resend safe: a request that
+    # was already saved returns the stored answer, and GET /chat/requests/{key} says if it was.
+    request_key: StrictStr | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
 
     @field_validator("message", mode="before")
     @classmethod
