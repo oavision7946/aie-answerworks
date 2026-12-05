@@ -19,7 +19,7 @@ curl -s -X POST http://localhost:8000/auth/login \
   -d "{\"email\": \"$ADMIN_EMAIL\", \"password\": \"$ADMIN_PASSWORD\"}"
 ```
 
-The commands read `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `USER1_EMAIL` and `USER1_TEMP_PASSWORD` from the shell; see [Credentials used in the examples](https://github.com/oavision7946/aie-answerworks#credentials-used-in-the-examples) in the README.
+The commands read `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `USER1_EMAIL` and `USER1_TEMP_PASSWORD` from the shell; see [Credentials used in the tutorials](tutorials/index.md#credentials-used-in-the-tutorials).
 
 Use the returned `access_token` as a bearer token in the calls below, or use the interactive docs at `/docs`.
 

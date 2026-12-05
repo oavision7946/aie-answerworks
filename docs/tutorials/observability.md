@@ -1,14 +1,14 @@
-# Observability examples
+# Observability walk-through
 
-A walk through everything the system offers today for watching itself: health checks, the status report, metrics, request ids, trace ids in the logs, and the scheduler's logs. Each step says what to run and what you should see. The reference for each feature is on the [Observability](observability.md) page.
+A walk through everything the system offers today for watching itself: health checks, the status report, metrics, request ids, trace ids in the logs, and the scheduler's logs. Each step says what to run and what you should see. The reference for each feature is on the [Observability](../observability.md) page.
 
 You will need about 20 minutes and a terminal. No model keys are required.
 
-> **Two parts:** steps 0 to 10 read ids from headers and logs and work from `curl`, the log output and the web app's **Admin · System** page. Step 11 is optional: it starts the bundled Grafana stack (needs Docker) and opens it from the **Monitoring** page, to see the same requests as dashboards and traces. Details are in [Monitoring stack](observability.md#monitoring-stack-docker-compose).
+> **Two parts:** steps 0 to 10 read ids from headers and logs and work from `curl`, the log output and the web app's **Admin · System** page. Step 11 is optional: it starts the bundled Grafana stack (needs Docker) and opens it from the **Monitoring** page, to see the same requests as dashboards and traces. Details are in [Monitoring stack](../observability.md#monitoring-stack-docker-compose).
 
 ## 0. Set up
 
-Start the system as in steps 1 to 4 of the [first example](https://github.com/oavision7946/aie-answerworks#example-run-the-whole-system-with-or-without-provider-api-keys), keyless case (database, migrations, the fake provider, the first admin, `make run-api`). Then, in a second terminal:
+Start the system as in steps 1 to 4 of the [whole-system tutorial](whole-system.md), keyless case (database, migrations, the fake provider, the first admin, `make run-api`). Then, in a second terminal:
 
 1. Add a metrics token to `.env` and restart `make run-api`:
 
@@ -16,7 +16,7 @@ Start the system as in steps 1 to 4 of the [first example](https://github.com/oa
     METRICS_TOKEN=<a long random string>
     ```
 
-2. Set the credentials the commands use (see [Credentials used in the examples](https://github.com/oavision7946/aie-answerworks#credentials-used-in-the-examples)). Here `USER1_*` is the account you will turn into a monitor:
+2. Set the credentials the commands use (see [Credentials used in the tutorials](index.md#credentials-used-in-the-tutorials)). Here `USER1_*` is the account you will turn into a monitor:
 
     ```bash
     export ADMIN_EMAIL=<admin email>            ADMIN_PASSWORD=<admin password>
@@ -191,7 +191,7 @@ answerworks_stage_duration_seconds_sum{stage="vector.search"} 0.004213
 answerworks_stage_duration_seconds_count{stage="vector.search"} 2
 ```
 
-These are the same numbers as the status report, in the text format Prometheus reads. The [Observability](observability.md#metrics-for-prometheus) page has the scrape configuration and a list of useful alerts.
+These are the same numbers as the status report, in the text format Prometheus reads. The [Observability](../observability.md#metrics-for-prometheus) page has the scrape configuration and a list of useful alerts.
 
 ## 8. Watch a scheduled run
 
@@ -295,7 +295,7 @@ This runs everything in Docker Compose, with its own database (separate from `ma
     - **AnswerWorks · Health:** every tile is green, and the readiness checks show 1.
     - **AnswerWorks · Latency:** the chat appears under its route, and the stage panels split its time into `chat.prepare`, `llm.complete`, `chat.persist` and so on.
     - **AnswerWorks · Request traces:** paste a request id from step 3 into **Request id**. The table lists the trace; copy its trace id into **Trace id** to see the waterfall, from `POST /chat` down to each SQL statement. The prompt text is nowhere in it.
-    - **AnswerWorks · GPU and model server:** empty until you start the [GPU exporter](observability.md#monitoring-stack-docker-compose) and a model server.
+    - **AnswerWorks · GPU and model server:** empty until you start the [GPU exporter](../observability.md#monitoring-stack-docker-compose) and a model server.
 
 5. Break something. Stop the database and watch the health tiles turn red:
 

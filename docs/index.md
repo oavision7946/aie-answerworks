@@ -6,6 +6,7 @@
 - [Configuration](configuration.md)
 - [Deployment with Docker Compose](deployment.md)
 - [Observability: health, status, metrics, tracing, dashboards](observability.md)
+- [Tutorials: step-by-step walk-throughs](tutorials/index.md)
 - [API overview](api/overview.md)
 - [Authentication](api/authentication.md)
 - [Authorization](api/authorization.md)

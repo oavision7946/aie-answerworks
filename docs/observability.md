@@ -11,7 +11,7 @@ What the system offers to check, from outside or in a dashboard, that its parts 
 | `POST /monitoring/token` | administrators and monitors | A one-use link that opens the dashboards (see [Signing in to the dashboards](#signing-in-to-the-dashboards)) |
 | `GET /metrics` | holder of `METRICS_TOKEN` | The same numbers in the Prometheus text format |
 
-The web app shows `/admin/status` on **Admin · System**, and a summary of it, with the way into the dashboards, on **Monitoring** (monitors and administrators). For a hands-on walk through all of this, see the [observability examples](observability_examples.md).
+The web app shows `/admin/status` on **Admin · System**, and a summary of it, with the way into the dashboards, on **Monitoring** (monitors and administrators). For a hands-on walk through all of this, see the [observability examples](tutorials/observability.md).
 
 ## Liveness and readiness
 
