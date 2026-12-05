@@ -63,7 +63,7 @@ Deliberately simple for now: uploads are indexed while the request waits, simila
 ## Quickstart
 
 ```bash
-git clone https://github.com/oavision7946/aie-answerworks.git
+git clone https://github.com/orqueda/aie-answerworks.git
 cd aie-answerworks
 
 cp .env.example .env      # then set JWT_SECRET and the API key(s) for the providers you use

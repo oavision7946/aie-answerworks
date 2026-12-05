@@ -10,7 +10,7 @@ Step-by-step walk-throughs you can run with a terminal. They use the keyless fak
 | [Your documents (RAG)](documents-rag.md) | Upload, index two ways, compare retrieval, share a corpus and refresh it on a schedule |
 | [Observability](observability.md) | Follow a request by id, read metrics and traces, give someone monitor access, open the dashboards |
 
-The Quickstart and the Docker Compose steps are in the [README](https://github.com/oavision7946/aie-answerworks#quickstart) and [deployment](../deployment.md).
+The Quickstart and the Docker Compose steps are in the [README](https://github.com/orqueda/aie-answerworks#quickstart) and [deployment](../deployment.md).
 
 ## Credentials used in the tutorials
 
